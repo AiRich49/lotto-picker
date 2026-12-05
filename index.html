@@ -189,7 +189,7 @@
     <p><span class="badge18">18+</span> <strong>For adults only.</strong> You must be 18 or over to play the National Lottery.</p>
     <p><strong>A fair warning:</strong> every ball has the same chance in every draw, so sticking to the most-drawn numbers or combinations doesn't improve your odds. The differences in the counts are ordinary random variation. It's a fun way to choose, not a system. Only spend what you can afford.</p>
     <p><strong>Need to talk?</strong> If gambling stops being fun, the free, confidential National Gambling Helpline is open 24 hours a day on <a href="tel:08088020133">0808 8020 133</a>, or chat online at <a href="https://www.gamcare.org.uk" target="_blank" rel="noopener">gamcare.org.uk</a>. More advice at <a href="https://www.begambleaware.org" target="_blank" rel="noopener">begambleaware.org</a>.</p>
-    <p class="small"><strong>Independent app.</strong> Lucky Ball Picker is not affiliated with, endorsed by or connected to the National Lottery, Allwyn or any lottery operator. Lotto, Thunderball, EuroMillions and Set For Life are trademarks of their owners and are named only to describe the games. Results are collected from public sources and may occasionally be wrong or late; always check your ticket against the official results.</p>
+    <p class="small"><strong>Independent app.</strong> Lucky Ball Picker is not affiliated with, endorsed by or connected to the National Lottery, Allwyn or any lottery operator. Lotto, Thunderball, EuroMillions, Set For Life and Powerball are trademarks of their owners and are named only to describe the games. Results are collected from public sources and may occasionally be wrong or late; always check your ticket against the official results.</p>
   </section>
   <p class="note" id="sourceNote"></p>
 </main>
@@ -223,16 +223,23 @@
       main: { key: "sfmain", pick: 5, range: "1–47", label: "Main numbers: pick from the top", options: [5, 8, 10, 12, 15], def: 10, title: "Main numbers (1–47)", unit: "draws" },
       extra: { key: "sflife", pick: 1, label: "Life Ball: pick from the top", options: [1, 2, 3, 4, 5], def: 3, title: "Life Ball (1–10)", name: "Life Ball" },
       source: "Set For Life counts are from the yearly results archives on lottery.co.uk: every draw from the first on 18 March 2019 up to the draw on {last}. The main numbers and the Life Ball are counted separately. The Set For Life top prize is about 1 in 15 million per line."
+    },
+    powerball: {
+      name: "Powerball",
+      sub: "Picks 5 main numbers from 1–69 and a Powerball from 1–26, using only the numbers that have come up most often since today's Powerball rules began in October 2015.",
+      main: { key: "pbmain", pick: 5, range: "1–69", label: "Main numbers: pick from the top", options: [5, 8, 10, 12, 15, 20], def: 10, title: "Main numbers (1–69)", unit: "draws" },
+      extra: { key: "pbball", pick: 1, label: "Powerball: pick from the top", options: [1, 2, 3, 4, 5], def: 3, title: "Powerball (1–26)", name: "Powerball" },
+      source: "UK Powerball joined the US Powerball draw on 21 July 2026, so UK players share the same numbers. Counts cover every draw since 8 October 2015 (UK date), the first draw with today's 69 main balls and 26 Powerballs, up to the draw on {last}. Draws take place in the US late on Monday, Wednesday and Saturday, which is early Tuesday, Thursday and Sunday in the UK; dates here are UK dates. Results are from New York State open data, checked against lottery.co.uk. The main numbers and the Powerball are counted separately. The Powerball jackpot is about 1 in 292 million per line."
     }
   };
-  const ORDER = ["lotto", "thunderball", "euromillions", "setforlife"];
+  const ORDER = ["lotto", "thunderball", "euromillions", "setforlife", "powerball"];
   let game = "lotto";
   try { const g = localStorage.getItem("picker-game"); if (GAMES[g]) game = g; } catch (e) {}
   const $ = id => document.getElementById(id);
 
   function rows(key) {
     const d = DATA[key];
-    const per = { lotto: 6, tbmain: 5, emmain: 5, sfmain: 5, tbball: 1, sflife: 1, emstar: 2 }[key];
+    const per = { lotto: 6, tbmain: 5, emmain: 5, sfmain: 5, pbmain: 5, tbball: 1, sflife: 1, pbball: 1, emstar: 2 }[key];
     const e = d.draws * per / d.max, out = [];
     for (let n = 1; n <= d.max; n++) { const c = d.counts[n]; out.push({ n, c, e, z: (c - e) / Math.sqrt(e) }); }
     return out;
@@ -394,9 +401,9 @@
     return c;
   }
   async function loadAll() {
-    const [lo, tb, em, sf] = await Promise.all(["lotto", "thunderball", "euromillions", "setforlife"].map(loadCSV));
+    const [lo, tb, em, sf, pb] = await Promise.all(["lotto", "thunderball", "euromillions", "setforlife", "powerball"].map(loadCSV));
     const lot = lo.filter(r => r[0] >= "2015-10-10");
-    const tbr = tb.filter(r => r[0] >= "2010-05-12"), emr = em.filter(r => r[0] >= "2016-09-27"), sfr = sf;
+    const tbr = tb.filter(r => r[0] >= "2010-05-12"), emr = em.filter(r => r[0] >= "2016-09-27"), sfr = sf, pbr = pb.filter(r => r[0] >= "2015-10-08");
     DATA = {
       lotto: { draws: lot.length, max: 59, counts: counts(lot, [2, 3, 4, 5, 6, 7], 59) },
       tbmain: { draws: tbr.length, max: 39, counts: counts(tbr, [1, 2, 3, 4, 5], 39) },
@@ -404,14 +411,17 @@
       emmain: { draws: emr.length, max: 50, counts: counts(emr, [1, 2, 3, 4, 5], 50) },
       emstar: { draws: emr.length, max: 12, counts: counts(emr, [6, 7], 12) },
       sfmain: { draws: sfr.length, max: 47, counts: counts(sfr, [1, 2, 3, 4, 5], 47) },
-      sflife: { draws: sfr.length, max: 10, counts: counts(sfr, [6], 10) }
+      sflife: { draws: sfr.length, max: 10, counts: counts(sfr, [6], 10) },
+      pbmain: { draws: pbr.length, max: 69, counts: counts(pbr, [1, 2, 3, 4, 5], 69) },
+      pbball: { draws: pbr.length, max: 26, counts: counts(pbr, [6], 26) }
     };
     const ints = a => a.map(Number).sort((x, y) => x - y);
     SETS = {
       lotto: lot.map(r => ({ main: ints(r.slice(2, 8)), extra: [] })),
       thunderball: tbr.map(r => ({ main: ints(r.slice(1, 6)), extra: [+r[6]] })),
       euromillions: emr.map(r => ({ main: ints(r.slice(1, 6)), extra: ints(r.slice(6, 8)) })),
-      setforlife: sfr.map(r => ({ main: ints(r.slice(1, 6)), extra: [+r[6]] }))
+      setforlife: sfr.map(r => ({ main: ints(r.slice(1, 6)), extra: [+r[6]] })),
+      powerball: pbr.map(r => ({ main: ints(r.slice(1, 6)), extra: [+r[6]] }))
     };
     COMBO_CACHE = {};
     const last = (arr, f) => { const d = arr.reduce((m, r) => r[0] > m ? r[0] : m, ""); return { date: d, sets: arr.filter(r => r[0] === d).map(f) }; };
@@ -419,7 +429,8 @@
       lotto: last(lot, r => ({ main: r.slice(2, 8), extra: [] })),
       thunderball: last(tbr, r => ({ main: r.slice(1, 6), extra: [r[6]] })),
       euromillions: last(emr, r => ({ main: r.slice(1, 6), extra: [r[6], r[7]] })),
-      setforlife: last(sfr, r => ({ main: r.slice(1, 6), extra: [r[6]] }))
+      setforlife: last(sfr, r => ({ main: r.slice(1, 6), extra: [r[6]] })),
+      powerball: last(pbr, r => ({ main: r.slice(1, 6), extra: [r[6]] }))
     };
   }
 
@@ -434,7 +445,7 @@
   $("go").onclick = generate;
   const SHARE_URL = "https://bit.ly/LuckyBallPicker";
   $("share").onclick = async () => {
-    const data = { title: "Lucky Ball Picker", text: "Pick your numbers from the most-drawn balls in Lotto, Thunderball, EuroMillions and Set For Life (18+).", url: SHARE_URL };
+    const data = { title: "Lucky Ball Picker", text: "Pick your numbers from the most-drawn balls in Lotto, Thunderball, EuroMillions, Set For Life and Powerball (18+).", url: SHARE_URL };
     if (navigator.share) {
       try { await navigator.share(data); $("shareMsg").textContent = ""; return; }
       catch (e) { if (e && e.name === "AbortError") return; }

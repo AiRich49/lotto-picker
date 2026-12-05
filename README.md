@@ -1,6 +1,6 @@
 # Lucky Ball Picker
 
-A free web app that picks UK Lotto, Thunderball, EuroMillions and Set For Life numbers from the most-drawn numbers.
+A free web app that picks UK Lotto, Thunderball, EuroMillions, Set For Life and Powerball numbers from the most-drawn numbers.
 
 - Live app: https://airich49.github.io/lotto-picker/
 - Short link to share: https://bit.ly/LuckyBallPicker
