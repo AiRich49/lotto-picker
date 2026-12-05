@@ -18,7 +18,25 @@ GAMES = {
     "thunderball":  dict(slug="thunderball", main=5, max=39, xmax=14, nx=1, days={1, 2, 4, 5}, cls=("thunderball-ball", "thunderball-thunderball"), xtype="thunderball"),
     "euromillions": dict(slug="euromillions", main=5, max=50, xmax=12, nx=2, days={1, 4}, cls=("euromillions-ball", "euromillions-lucky-star"), xtype="luckystar"),
     "setforlife":   dict(slug="set-for-life", main=5, max=47, xmax=10, nx=1, days={0, 3}, cls=("setForLife-ball", "setForLife-life-ball"), xtype="life ball"),
+    # UK Powerball (National Lottery, from July 2026) shares the US Powerball draw. Draws are late on
+    # Mon/Wed/Sat US Eastern time, which is early Tue/Thu/Sun in the UK; we store the UK date.
+    "powerball":    dict(slug="powerball", main=5, max=69, xmax=26, nx=1, days={1, 3, 6}, xtype="powerball",
+                         header=["date", "b1", "b2", "b3", "b4", "b5", "powerball"], since="2015-10-08"),
 }
+NY_POWERBALL = "https://data.ny.gov/api/views/d6yy-54nr/rows.csv?accessType=DOWNLOAD"
+
+def parse_ny_powerball(text):
+    """New York State open data: every Powerball draw, US date. Returns {uk_date: [set]}."""
+    out = {}
+    for r in csv.DictReader(text.splitlines()):
+        try:
+            m, d, y = (int(x) for x in r["Draw Date"].split("/"))
+            nums = [int(x) for x in r["Winning Numbers"].split()]
+        except (KeyError, ValueError): continue
+        if len(nums) != 6: continue
+        uk = (dt.date(y, m, d) + dt.timedelta(days=1)).isoformat()
+        out[uk] = [(tuple(sorted(nums[:5])), (nums[5],), 1)]
+    return out
 
 def get(url):
     req = urllib.request.Request(url, headers={"User-Agent": UA})
@@ -85,16 +103,25 @@ def main():
     report, changed = [], False
     for game, g in GAMES.items():
         path = os.path.join(ROOT, "data", game + ".csv")
-        with open(path, newline="") as f: rows = list(csv.reader(f))
+        if os.path.exists(path):
+            with open(path, newline="") as f: rows = list(csv.reader(f))
+        else:
+            rows = [g["header"]]
         header, body = rows[0], rows[1:]
-        last = max(r[0] for r in body); have = {(r[0], r[1]) if game == "lotto" else r[0] for r in body}
+        last = max([r[0] for r in body] or [g.get("since", "2000-01-01")]) if body else "0000"
+        have = {(r[0], r[1]) if game == "lotto" else r[0] for r in body}
         arch, off = {}, {}
-        for y in sorted(years):
+        for y in ([] if game == "powerball" else sorted(years)):
             try:
                 html = open(os.path.join(LOCAL, "lc-%s.html" % g["slug"]), encoding="utf-8").read() if LOCAL else \
                        get("https://www.lottery.co.uk/%s/results/archive-%d" % (g["slug"], y))
                 arch.update(parse_archive(game, html))
             except Exception as e: report.append("%s: archive %d not read (%s)" % (game, y, e))
+        if game == "powerball":
+            try:
+                text = open(os.path.join(LOCAL, "ny-powerball.csv"), encoding="utf-8").read() if LOCAL else get(NY_POWERBALL)
+                arch = {d: v for d, v in parse_ny_powerball(text).items() if d >= g["since"]}
+            except Exception as e: report.append("powerball: New York open data not read (%s)" % e)
         try:
             xml = open(os.path.join(LOCAL, "nl-%s.csv" % g["slug"]), encoding="utf-8").read() if LOCAL else \
                   get("https://www.national-lottery.co.uk/results/%s/draw-history/csv" % g["slug"])
@@ -102,7 +129,7 @@ def main():
         except Exception as e: report.append("%s: official feed not read (%s)" % (game, e))
         added = []
         for d in sorted(set(arch) | set(off)):
-            if d <= last: continue
+            if d <= last or d < g.get("since", ""): continue
             a, o = arch.get(d), off.get(d)
             if a and o and sorted(a) != sorted(o):
                 report.append("%s %s: sources disagree, skipped (archive %s, official %s)" % (game, d, a, o)); continue
@@ -117,7 +144,8 @@ def main():
             with open(path, "w", newline="") as f:
                 w = csv.writer(f, lineterminator="\n"); w.writerow(header); w.writerows(body)
             changed = True
-            report.append("%s: added %s" % (game, "; ".join(" ".join(r) for r in added)))
+            shown = added if len(added) <= 5 else added[:2] + [["..."]] + added[-2:]
+            report.append("%s: added %d draw(s): %s" % (game, len(added), "; ".join(" ".join(r) for r in shown)))
         else:
             report.append("%s: no new draws (latest %s)" % (game, last))
     print("\n".join(report))
