@@ -21,7 +21,8 @@ GAMES = {
     # UK Powerball (National Lottery, from July 2026) shares the US Powerball draw. Draws are late on
     # Mon/Wed/Sat US Eastern time, which is early Tue/Thu/Sun in the UK; we store the UK date.
     "powerball":    dict(slug="powerball", main=5, max=69, xmax=26, nx=1, days={1, 3, 6}, xtype="powerball",
-                         header=["date", "b1", "b2", "b3", "b4", "b5", "powerball"], since="2015-10-08"),
+                         header=["date", "b1", "b2", "b3", "b4", "b5", "powerball"], since="2015-10-08",
+                         cls=("powerball-ball", "powerball-powerball")),
 }
 NY_POWERBALL = "https://data.ny.gov/api/views/d6yy-54nr/rows.csv?accessType=DOWNLOAD"
 
@@ -111,22 +112,34 @@ def main():
         last = max([r[0] for r in body] or [g.get("since", "2000-01-01")]) if body else "0000"
         have = {(r[0], r[1]) if game == "lotto" else r[0] for r in body}
         arch, off = {}, {}
-        for y in ([] if game == "powerball" else sorted(years)):
+        for y in sorted(years):
             try:
                 html = open(os.path.join(LOCAL, "lc-%s.html" % g["slug"]), encoding="utf-8").read() if LOCAL else \
                        get("https://www.lottery.co.uk/%s/results/archive-%d" % (g["slug"], y))
-                arch.update(parse_archive(game, html))
+                got = parse_archive(game, html)
+                if game == "powerball" and not got:
+                    seen = sorted(set(re.findall(r'class="result small ([^"\s]+)', html)))
+                    report.append("powerball: archive %d had no rows I could read; ball classes seen: %s" % (y, seen[:10]))
+                arch.update(got)
             except Exception as e: report.append("%s: archive %d not read (%s)" % (game, y, e))
         if game == "powerball":
+            # Second source for Powerball: New York State open data (US dates moved to UK dates).
+            # Only the last few weeks are cross-checked against lottery.co.uk; older draws come from here alone.
             try:
                 text = open(os.path.join(LOCAL, "ny-powerball.csv"), encoding="utf-8").read() if LOCAL else get(NY_POWERBALL)
-                arch = {d: v for d, v in parse_ny_powerball(text).items() if d >= g["since"]}
+                off = {d: v for d, v in parse_ny_powerball(text).items() if d >= g["since"]}
             except Exception as e: report.append("powerball: New York open data not read (%s)" % e)
-        try:
+        else:
+          try:
             xml = open(os.path.join(LOCAL, "nl-%s.csv" % g["slug"]), encoding="utf-8").read() if LOCAL else \
                   get("https://www.national-lottery.co.uk/results/%s/draw-history/csv" % g["slug"])
             off = parse_official(game, xml)
-        except Exception as e: report.append("%s: official feed not read (%s)" % (game, e))
+          except Exception as e: report.append("%s: official feed not read (%s)" % (game, e))
+        if game == "powerball" and arch:
+            known = {r[0]: r for r in body}
+            same = [d for d in arch if d in known and row_for(game, d, arch[d][0]) == known[d]]
+            diff = [d for d in arch if d in known and row_for(game, d, arch[d][0]) != known[d]]
+            report.append("powerball: lottery.co.uk check - %d stored draws match, %d differ %s" % (len(same), len(diff), diff[:5]))
         added = []
         for d in sorted(set(arch) | set(off)):
             if d <= last or d < g.get("since", ""): continue
