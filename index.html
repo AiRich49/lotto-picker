@@ -226,10 +226,10 @@
     },
     powerball: {
       name: "Powerball",
-      sub: "Picks 5 main numbers from 1–69 and a Powerball from 1–26, using only the numbers that have come up most often since today's Powerball rules began in October 2015.",
+      sub: "Picks 5 main numbers from 1–69 and a Powerball from 1–26, using only the numbers that have come up most often since UK Powerball began in July 2026.",
       main: { key: "pbmain", pick: 5, range: "1–69", label: "Main numbers: pick from the top", options: [5, 8, 10, 12, 15, 20], def: 10, title: "Main numbers (1–69)", unit: "draws" },
       extra: { key: "pbball", pick: 1, label: "Powerball: pick from the top", options: [1, 2, 3, 4, 5], def: 3, title: "Powerball (1–26)", name: "Powerball" },
-      source: "UK Powerball joined the US Powerball draw on 21 July 2026, so UK players share the same numbers. Counts cover every draw since 8 October 2015 (UK date), the first draw with today's 69 main balls and 26 Powerballs, up to the draw on {last}. Draws take place in the US late on Monday, Wednesday and Saturday, which is early Tuesday, Thursday and Sunday in the UK; dates here are UK dates. Results are from New York State open data, checked against lottery.co.uk. The main numbers and the Powerball are counted separately. The Powerball jackpot is about 1 in 292 million per line."
+      source: "UK Powerball counts cover every draw since the first UK draw on Thursday 23 July 2026, up to the draw on {last}. UK players share the US Powerball draw. Draws take place in the US late on Monday, Wednesday and Saturday, which is early Tuesday, Thursday and Sunday in the UK; dates here are UK dates. Results are from New York State open data, checked against lottery.co.uk. The main numbers and the Powerball are counted separately. The Powerball jackpot is about 1 in 292 million per line."
     }
   };
   const ORDER = ["lotto", "thunderball", "euromillions", "setforlife", "powerball"];
@@ -403,7 +403,7 @@
   async function loadAll() {
     const [lo, tb, em, sf, pb] = await Promise.all(["lotto", "thunderball", "euromillions", "setforlife", "powerball"].map(loadCSV));
     const lot = lo.filter(r => r[0] >= "2015-10-10");
-    const tbr = tb.filter(r => r[0] >= "2010-05-12"), emr = em.filter(r => r[0] >= "2016-09-27"), sfr = sf, pbr = pb.filter(r => r[0] >= "2015-10-08");
+    const tbr = tb.filter(r => r[0] >= "2010-05-12"), emr = em.filter(r => r[0] >= "2016-09-27"), sfr = sf, pbr = pb.filter(r => r[0] >= "2026-07-23");
     DATA = {
       lotto: { draws: lot.length, max: 59, counts: counts(lot, [2, 3, 4, 5, 6, 7], 59) },
       tbmain: { draws: tbr.length, max: 39, counts: counts(tbr, [1, 2, 3, 4, 5], 39) },
