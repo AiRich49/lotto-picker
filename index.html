@@ -446,7 +446,9 @@
       else if (lines > 1 && xs < need) sp += `. With ${lines} lines, some will come from the next most-drawn, beyond your top ${xs}.`;
       else sp += ".";
     } else sp += ".";
-    $("spreadHint").textContent = $("spread").checked ? sp : "Lines are picked separately, so they can share numbers.";
+    $("spreadHint").textContent = !$("spread").checked ? "Lines are picked separately, so they can share numbers."
+      : lines === 1 ? "Only matters when you pick 2 or more lines: then each line uses different numbers where possible" + (g.extra ? ` and gets ${g.extra.pick > 1 ? "different " + g.extra.name : "its own " + g.extra.name}.` : ".")
+      : sp;
     const sh = shape(), rng = a => { const lo = Math.min(...a), hi = Math.max(...a); return lo === hi ? "" + lo : lo + "–" + hi; };
     $("balancedHint").textContent = $("balanced").checked
       ? `Only keeps lines shaped like most past ${g.name} draws: ${rng(sh.odd)} odd numbers, ${rng(sh.low)} low numbers (1–${sh.half}), and a total of ${sh.lo}–${sh.hi}. This doesn't change your odds.`
