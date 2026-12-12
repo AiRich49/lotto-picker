@@ -146,7 +146,7 @@
         <p class="hint" id="comboHint"></p>
       </div>
       <label class="inline">Lines to pick
-        <select id="lines"><option>1</option><option>2</option><option selected>3</option><option>4</option><option>5</option></select>
+        <select id="lines"><option>1</option><option>2</option><option selected>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option><option>9</option><option>10</option></select>
       </label>
       <div>
         <label class="check"><input type="checkbox" id="spread" checked> Spread my lines</label>
@@ -318,8 +318,15 @@
   function generate() {
     const g = GAMES[game], mp = topN(g.main.key, +$("mainPool").value), xp = g.extra ? topN(g.extra.key, +$("extraPool").value) : null;
     const k = +$("comboMode").value, top = k ? combos(k).slice(0, COMBO_TOP) : null;
-    const spread = $("spread").checked, balanced = $("balanced").checked;
-    const usedMain = {}, usedExtra = {}, usedCombo = {};
+    const spread = $("spread").checked, balanced = $("balanced").checked, nLines = +$("lines").value;
+    // With "Spread my lines", make sure there are enough extra balls for every line to have its own,
+    // reaching into the next most-drawn ones if the chosen pool is too small.
+    let xpUse = xp, widened = 0;
+    if (xp && spread && xp.length < nLines * g.extra.pick) {
+      widened = Math.min(DATA[g.extra.key].max, nLines * g.extra.pick);
+      xpUse = topN(g.extra.key, widened);
+    }
+    const usedMain = {}, usedExtra = {}, usedCombo = {}, usedExtraSets = new Set();
     let unbalanced = 0;
     const candidate = () => {
       let main, combo = null;
@@ -332,7 +339,7 @@
       } else main = pickFrom(mp, g.main.pick);
       return { main, combo };
     };
-    lastLines = Array.from({ length: +$("lines").value }, () => {
+    lastLines = Array.from({ length: nLines }, () => {
       // Try many random lines; keep the best one: balanced first, then least overlap with earlier lines.
       let best = null, bestScore = Infinity;
       for (let t = 0; t < 600; t++) {
@@ -345,7 +352,15 @@
       best.main.forEach(n => usedMain[n] = (usedMain[n] || 0) + 1);
       if (best.combo) { const i = top.indexOf(best.combo); usedCombo[i] = (usedCombo[i] || 0) + 1; }
       let extra = [];
-      if (xp) { extra = spread ? pickSpread(xp, g.extra.pick, usedExtra) : pickFrom(xp, g.extra.pick); extra.forEach(n => usedExtra[n] = (usedExtra[n] || 0) + 1); }
+      if (xp) {
+        if (spread) {
+          // Least-used balls first; for two Lucky Stars, also avoid repeating a pair another line already has.
+          for (let t = 0; t < 60; t++) { extra = pickSpread(xpUse, g.extra.pick, usedExtra); if (!usedExtraSets.has(extra.join("-"))) break; }
+          if (usedExtraSets.has(extra.join("-"))) {
+            for (let t = 0; t < 200; t++) { const e = pickFrom(xpUse, g.extra.pick); if (!usedExtraSets.has(e.join("-"))) { extra = e; break; } }
+          }
+          usedExtraSets.add(extra.join("-"));
+        } else extra = pickFrom(xp, g.extra.pick); extra.forEach(n => usedExtra[n] = (usedExtra[n] || 0) + 1); }
       return { main: best.main, combo: best.combo, extra };
     });
     const box = $("results"); box.innerHTML = "";
@@ -367,6 +382,11 @@
       }
       box.appendChild(row);
     });
+    if (widened) {
+      const note = document.createElement("p"); note.className = "pick-note";
+      note.textContent = `To give each of your ${nLines} lines its own ${g.extra.name}, some come from the top ${widened} most drawn instead of the top ${xp.length}.`;
+      box.appendChild(note);
+    }
     if (unbalanced) {
       const note = document.createElement("p"); note.className = "pick-note";
       const who = unbalanced === lastLines.length ? (unbalanced === 1 ? "This line isn't" : "These lines aren't") : unbalanced + " of these lines " + (unbalanced === 1 ? "isn't" : "aren't");
@@ -420,8 +440,10 @@
     let sp = "Each line uses different numbers where possible, so your lines don't double up";
     if (g.extra) {
       const xs = +$("extraPool").value, many = g.extra.pick > 1;
+      const need = lines * g.extra.pick, max = DATA[g.extra.key].max;
       sp += `, and each line gets ${many ? "different " + g.extra.name : "a different " + g.extra.name}`;
-      if (lines > 1 && xs < lines * g.extra.pick) sp += ` where it can. You're picking ${g.extra.name} from the top ${xs}, so some lines will share; pick from the top ${Math.min(lines * g.extra.pick, Math.max(...g.extra.options))} to give every line ${many ? "its own" : "its own " + g.extra.name}.`;
+      if (need > max) sp += ` (there are only ${max} ${g.extra.name}, so with ${lines} lines some appear on more than one line, but never as the same pair).`;
+      else if (lines > 1 && xs < need) sp += `. With ${lines} lines, some will come from the next most-drawn, beyond your top ${xs}.`;
       else sp += ".";
     } else sp += ".";
     $("spreadHint").textContent = $("spread").checked ? sp : "Lines are picked separately, so they can share numbers.";
