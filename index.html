@@ -46,6 +46,9 @@
   }
   select option { color: #1d1b18; background: #fff; }
   .hint { margin: 8px 0 0; font-size: 14px; color: var(--muted); }
+  .check { display: flex; align-items: center; gap: 10px; font-weight: 500; cursor: pointer; }
+  .check input { width: 22px; height: 22px; margin: 0; accent-color: var(--accent); cursor: pointer; flex: none; }
+  .pick-note { font-size: 13px; color: var(--muted); margin: 10px 0 0; }
   .go { font: inherit; font-weight: 700; cursor: pointer; border: none; border-radius: 999px; background: var(--accent); color: #fff; padding: 14px 28px; font-size: 17px; width: 100%; }
   .go:hover { opacity: 0.9; }
   .ghost { font: inherit; font-weight: 700; cursor: pointer; border-radius: 999px; background: transparent; border: 1px solid var(--line); padding: 8px 16px; font-size: 14px; color: var(--ink); }
@@ -145,6 +148,14 @@
       <label class="inline">Lines to pick
         <select id="lines"><option>1</option><option>2</option><option selected>3</option><option>4</option><option>5</option></select>
       </label>
+      <div>
+        <label class="check"><input type="checkbox" id="spread" checked> Spread my lines</label>
+        <p class="hint" id="spreadHint"></p>
+      </div>
+      <div>
+        <label class="check"><input type="checkbox" id="balanced" checked> Balanced lines</label>
+        <p class="hint" id="balancedHint"></p>
+      </div>
       <button class="go" id="go">Pick my numbers</button>
     </div>
   </section>
@@ -280,18 +291,62 @@
     $("resultActions").hidden = true; lastLines = [];
   }
 
+  // "Balanced lines": the shape most past draws of this game have had.
+  let SHAPE_CACHE = {};
+  function shape() {
+    if (SHAPE_CACHE[game]) return SHAPE_CACHE[game];
+    const g = GAMES[game], max = DATA[g.main.key].max, half = Math.floor(max / 2), sets = SETS[game], n = sets.length;
+    const oddC = {}, lowC = {}, sums = [];
+    sets.forEach(st => {
+      const o = st.main.filter(x => x % 2).length, l = st.main.filter(x => x <= half).length;
+      oddC[o] = (oddC[o] || 0) + 1; lowC[l] = (lowC[l] || 0) + 1; sums.push(st.main.reduce((a, b) => a + b, 0));
+    });
+    sums.sort((a, b) => a - b);
+    const ok = c => Object.keys(c).map(Number).filter(v => c[v] / n >= 0.1);
+    const pct = q => sums[Math.min(n - 1, Math.max(0, Math.round(q * (n - 1))))];
+    return (SHAPE_CACHE[game] = { half, odd: ok(oddC), low: ok(lowC), lo: pct(0.1), hi: pct(0.9) });
+  }
+  function isBalanced(main) {
+    const sh = shape(), o = main.filter(x => x % 2).length, l = main.filter(x => x <= sh.half).length, t = main.reduce((a, b) => a + b, 0);
+    return sh.odd.includes(o) && sh.low.includes(l) && t >= sh.lo && t <= sh.hi;
+  }
+  // "Spread my lines": take the numbers used least so far in this set of lines, random among equals.
+  function pickSpread(pool, k, used) {
+    const p = pool.map(r => ({ n: r.n, u: used[r.n] || 0, r: rand() })).sort((a, b) => a.u - b.u || a.r - b.r);
+    return p.slice(0, k).map(x => x.n).sort((a, b) => a - b);
+  }
   function generate() {
     const g = GAMES[game], mp = topN(g.main.key, +$("mainPool").value), xp = g.extra ? topN(g.extra.key, +$("extraPool").value) : null;
     const k = +$("comboMode").value, top = k ? combos(k).slice(0, COMBO_TOP) : null;
-    lastLines = Array.from({ length: +$("lines").value }, () => {
+    const spread = $("spread").checked, balanced = $("balanced").checked;
+    const usedMain = {}, usedExtra = {}, usedCombo = {};
+    let unbalanced = 0;
+    const candidate = () => {
       let main, combo = null;
       if (top) {
-        combo = top[Math.floor(rand() * top.length)];
+        if (spread) { const least = Math.min(...top.map((c, i) => usedCombo[i] || 0)); const opts = top.filter((c, i) => (usedCombo[i] || 0) === least); combo = opts[Math.floor(rand() * opts.length)]; }
+        else combo = top[Math.floor(rand() * top.length)];
         let pool = mp.filter(r => !combo.nums.includes(r.n)), extraN = mp.length;
         while (pool.length < g.main.pick - k) { extraN++; pool = topN(g.main.key, extraN).filter(r => !combo.nums.includes(r.n)); }
         main = combo.nums.concat(pickFrom(pool, g.main.pick - k)).sort((a, b) => a - b);
       } else main = pickFrom(mp, g.main.pick);
-      return { main, combo, extra: xp ? pickFrom(xp, g.extra.pick) : [] };
+      return { main, combo };
+    };
+    lastLines = Array.from({ length: +$("lines").value }, () => {
+      // Try many random lines; keep the best one: balanced first, then least overlap with earlier lines.
+      let best = null, bestScore = Infinity;
+      for (let t = 0; t < 600; t++) {
+        const c = candidate();
+        const score = (balanced && !isBalanced(c.main) ? 1000 : 0) + (spread ? c.main.reduce((a, n) => a + (usedMain[n] || 0), 0) : 0);
+        if (score < bestScore) { best = c; bestScore = score; if (score === 0) break; }
+        if (!spread && !balanced) break;
+      }
+      if (balanced && !isBalanced(best.main)) unbalanced++;
+      best.main.forEach(n => usedMain[n] = (usedMain[n] || 0) + 1);
+      if (best.combo) { const i = top.indexOf(best.combo); usedCombo[i] = (usedCombo[i] || 0) + 1; }
+      let extra = [];
+      if (xp) { extra = spread ? pickSpread(xp, g.extra.pick, usedExtra) : pickFrom(xp, g.extra.pick); extra.forEach(n => usedExtra[n] = (usedExtra[n] || 0) + 1); }
+      return { main: best.main, combo: best.combo, extra };
     });
     const box = $("results"); box.innerHTML = "";
     lastLines.forEach((line, li) => {
@@ -312,6 +367,12 @@
       }
       box.appendChild(row);
     });
+    if (unbalanced) {
+      const note = document.createElement("p"); note.className = "pick-note";
+      const who = unbalanced === lastLines.length ? (unbalanced === 1 ? "This line isn't" : "These lines aren't") : unbalanced + " of these lines " + (unbalanced === 1 ? "isn't" : "aren't");
+      note.textContent = who + " fully balanced, because the numbers you're picking from don't allow it. Pick from more of the most-drawn numbers to fix this.";
+      box.appendChild(note);
+    }
     $("resultActions").hidden = false; $("copied").textContent = "";
   }
 
@@ -352,7 +413,22 @@
       html += section(g.extra.key, g.extra.title, xp, g.extra.key === "emstar" ? 4 : 3);
     }
     $("freq").innerHTML = html;
-    renderCombos();
+    renderCombos(); pickHints();
+  }
+  function pickHints() {
+    const g = GAMES[game], lines = +$("lines").value;
+    let sp = "Each line uses different numbers where possible, so your lines don't double up";
+    if (g.extra) {
+      const xs = +$("extraPool").value, many = g.extra.pick > 1;
+      sp += `, and each line gets ${many ? "different " + g.extra.name : "a different " + g.extra.name}`;
+      if (lines > 1 && xs < lines * g.extra.pick) sp += ` where it can. You're picking ${g.extra.name} from the top ${xs}, so some lines will share; pick from the top ${Math.min(lines * g.extra.pick, Math.max(...g.extra.options))} to give every line ${many ? "its own" : "its own " + g.extra.name}.`;
+      else sp += ".";
+    } else sp += ".";
+    $("spreadHint").textContent = $("spread").checked ? sp : "Lines are picked separately, so they can share numbers.";
+    const sh = shape(), rng = a => { const lo = Math.min(...a), hi = Math.max(...a); return lo === hi ? "" + lo : lo + "–" + hi; };
+    $("balancedHint").textContent = $("balanced").checked
+      ? `Only keeps lines shaped like most past ${g.name} draws: ${rng(sh.odd)} odd numbers, ${rng(sh.low)} low numbers (1–${sh.half}), and a total of ${sh.lo}–${sh.hi}. This doesn't change your odds.`
+      : "Any mix of numbers is allowed.";
   }
   function chipList(list) {
     return `<div class="chips">` + list.map(x => `<span class="chip">${x.nums.join(" + ")}<span>${x.c}×</span></span>`).join("") + `</div>`;
@@ -423,7 +499,7 @@
       setforlife: sfr.map(r => ({ main: ints(r.slice(1, 6)), extra: [+r[6]] })),
       powerball: pbr.map(r => ({ main: ints(r.slice(1, 6)), extra: [+r[6]] }))
     };
-    COMBO_CACHE = {};
+    COMBO_CACHE = {}; SHAPE_CACHE = {};
     const last = (arr, f) => { const d = arr.reduce((m, r) => r[0] > m ? r[0] : m, ""); return { date: d, sets: arr.filter(r => r[0] === d).map(f) }; };
     LATEST = {
       lotto: last(lot, r => ({ main: r.slice(2, 8), extra: [] })),
@@ -443,6 +519,11 @@
   });
   $("mainPool").onchange = render; $("extraPool").onchange = render; $("comboMode").onchange = renderCombos;
   $("go").onclick = generate;
+  ["spread", "balanced"].forEach(id => {
+    try { const v = localStorage.getItem("picker-" + id); if (v !== null) $(id).checked = v === "1"; } catch (e) {}
+    $(id).onchange = () => { try { localStorage.setItem("picker-" + id, $(id).checked ? "1" : "0"); } catch (e) {} pickHints(); };
+  });
+  $("lines").onchange = () => pickHints();
   const SHARE_URL = "https://bit.ly/LuckyBallPicker";
   $("share").onclick = async () => {
     const data = { title: "Lucky Ball Picker", text: "Pick your numbers from the most-drawn balls in Lotto, Thunderball, EuroMillions, Set For Life and Powerball (18+).", url: SHARE_URL };
