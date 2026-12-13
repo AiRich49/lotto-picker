@@ -46,6 +46,7 @@
   }
   select option { color: #1d1b18; background: #fff; }
   .hint { margin: 8px 0 0; font-size: 14px; color: var(--muted); }
+  select { max-width: 100%; }
   .check { display: flex; align-items: center; gap: 10px; font-weight: 500; cursor: pointer; }
   .check input { width: 22px; height: 22px; margin: 0; accent-color: var(--accent); cursor: pointer; flex: none; }
   .pick-note { font-size: 13px; color: var(--muted); margin: 10px 0 0; }
@@ -125,6 +126,17 @@
   <section class="card">
     <h2>Settings</h2>
     <div class="controls">
+      <div id="hpBlock" hidden>
+        <label class="inline">Play
+          <select id="hpMode">
+            <option value="0">EuroMillions</option>
+            <option value="1">HotPicks Pick 1</option><option value="2">HotPicks Pick 2</option>
+            <option value="3">HotPicks Pick 3</option><option value="4">HotPicks Pick 4</option>
+            <option value="5">HotPicks Pick 5</option>
+          </select>
+        </label>
+        <p class="hint" id="hpHint"></p>
+      </div>
       <div>
         <label class="inline"><span id="mainLabel"></span>
           <select id="mainPool"></select>
@@ -200,7 +212,7 @@
     <p><span class="badge18">18+</span> <strong>For adults only.</strong> You must be 18 or over to play the National Lottery.</p>
     <p><strong>A fair warning:</strong> every ball has the same chance in every draw, so sticking to the most-drawn numbers or combinations doesn't improve your odds. The differences in the counts are ordinary random variation. It's a fun way to choose, not a system. Only spend what you can afford.</p>
     <p><strong>Need to talk?</strong> If gambling stops being fun, the free, confidential National Gambling Helpline is open 24 hours a day on <a href="tel:08088020133">0808 8020 133</a>, or chat online at <a href="https://www.gamcare.org.uk" target="_blank" rel="noopener">gamcare.org.uk</a>. More advice at <a href="https://www.begambleaware.org" target="_blank" rel="noopener">begambleaware.org</a>.</p>
-    <p class="small"><strong>Independent app.</strong> Lucky Ball Picker is not affiliated with, endorsed by or connected to the National Lottery, Allwyn or any lottery operator. Lotto, Thunderball, EuroMillions, Set For Life and Powerball are trademarks of their owners and are named only to describe the games. Results are collected from public sources and may occasionally be wrong or late; always check your ticket against the official results.</p>
+    <p class="small"><strong>Independent app.</strong> Lucky Ball Picker is not affiliated with, endorsed by or connected to the National Lottery, Allwyn or any lottery operator. Lotto, Thunderball, EuroMillions, EuroMillions HotPicks, Set For Life and Powerball are trademarks of their owners and are named only to describe the games. Results are collected from public sources and may occasionally be wrong or late; always check your ticket against the official results.</p>
   </section>
   <p class="note" id="sourceNote"></p>
 </main>
@@ -248,6 +260,14 @@
   try { const g = localStorage.getItem("picker-game"); if (GAMES[g]) game = g; } catch (e) {}
   const $ = id => document.getElementById(id);
 
+  // EuroMillions HotPicks uses the EuroMillions main numbers only: pick 1 to 5 of them, no Lucky Stars.
+  const HOTPICKS = { 1: ["£10", "1 in 10"], 2: ["£100", "1 in 123"], 3: ["£1,500", "1 in 1,960"], 4: ["£30,000", "1 in 46,060"], 5: ["£1 million", "1 in 2,118,760"] };
+  const hp = () => game === "euromillions" ? +$("hpMode").value : 0;
+  function G() {
+    const g = GAMES[game], n = hp();
+    if (!n) return g;
+    return Object.assign({}, g, { name: "EuroMillions HotPicks Pick " + n, main: Object.assign({}, g.main, { pick: n }), extra: null });
+  }
   function rows(key) {
     const d = DATA[key];
     const per = { lotto: 6, tbmain: 5, emmain: 5, sfmain: 5, pbmain: 5, tbball: 1, sflife: 1, pbball: 1, emstar: 2 }[key];
@@ -316,9 +336,9 @@
     return p.slice(0, k).map(x => x.n).sort((a, b) => a - b);
   }
   function generate() {
-    const g = GAMES[game], mp = topN(g.main.key, +$("mainPool").value), xp = g.extra ? topN(g.extra.key, +$("extraPool").value) : null;
+    const g = G(), mp = topN(g.main.key, +$("mainPool").value), xp = g.extra ? topN(g.extra.key, +$("extraPool").value) : null;
     const k = +$("comboMode").value, top = k ? combos(k).slice(0, COMBO_TOP) : null;
-    const spread = $("spread").checked, balanced = $("balanced").checked, nLines = +$("lines").value;
+    const spread = $("spread").checked, balanced = $("balanced").checked && !hp(), nLines = +$("lines").value;
     // With "Spread my lines", make sure there are enough extra balls for every line to have its own,
     // reaching into the next most-drawn ones if the chosen pool is too small.
     let xpUse = xp, widened = 0;
@@ -326,7 +346,7 @@
       widened = Math.min(DATA[g.extra.key].max, nLines * g.extra.pick);
       xpUse = topN(g.extra.key, widened);
     }
-    const usedMain = {}, usedExtra = {}, usedCombo = {}, usedExtraSets = new Set();
+    const usedMain = {}, usedExtra = {}, usedCombo = {}, usedExtraSets = new Set(), usedLines = new Set();
     let unbalanced = 0;
     const candidate = () => {
       let main, combo = null;
@@ -344,11 +364,13 @@
       let best = null, bestScore = Infinity;
       for (let t = 0; t < 600; t++) {
         const c = candidate();
-        const score = (balanced && !isBalanced(c.main) ? 1000 : 0) + (spread ? c.main.reduce((a, n) => a + (usedMain[n] || 0), 0) : 0);
+        // Never give the same line twice (unless the numbers you're picking from leave no choice).
+        const score = (usedLines.has(c.main.join("-")) ? 100000 : 0) + (balanced && !isBalanced(c.main) ? 1000 : 0) + (spread ? c.main.reduce((a, n) => a + (usedMain[n] || 0), 0) : 0);
         if (score < bestScore) { best = c; bestScore = score; if (score === 0) break; }
-        if (!spread && !balanced) break;
+        if (!spread && !balanced && score === 0) break;
       }
       if (balanced && !isBalanced(best.main)) unbalanced++;
+      usedLines.add(best.main.join("-"));
       best.main.forEach(n => usedMain[n] = (usedMain[n] || 0) + 1);
       if (best.combo) { const i = top.indexOf(best.combo); usedCombo[i] = (usedCombo[i] || 0) + 1; }
       let extra = [];
@@ -417,14 +439,25 @@
     $("sub").textContent = g.sub; $("sourceNote").textContent = g.source.replace("{last}", fmtDate(LATEST[game].date)) + " The counts update automatically after each new draw.";
     showLatest();
     $("mainLabel").textContent = g.main.label; fillSelect($("mainPool"), g.main.options, g.main.def);
-    $("extraBlock").hidden = !g.extra;
     $("comboMode").value = "0";
     if (g.extra) { $("extraLabel").textContent = g.extra.label; fillSelect($("extraPool"), g.extra.options, g.extra.def); }
+    $("hpBlock").hidden = game !== "euromillions";
+    applyHp();
+  }
+  function applyHp() {
+    const n = hp(), P = G().main.pick;
+    $("extraBlock").hidden = !G().extra;
+    // A pair or triple only fits if the line has room for it.
+    [...$("comboMode").options].forEach(o => { o.disabled = +o.value > P; });
+    if (+$("comboMode").value > P) $("comboMode").value = "0";
+    $("hpHint").textContent = n
+      ? `Pick ${n}: choose ${n} number${n > 1 ? "s" : ""} from 1–50 and match ${n === 1 ? "it" : n === 2 ? "both" : "all " + n} in the EuroMillions main numbers to win ${HOTPICKS[n][0]} (odds ${HOTPICKS[n][1]}). £1.50 a line. Lucky Stars aren't used. Prizes are fixed but can be reduced if there are unusually many winners.`
+      : "5 main numbers + 2 Lucky Stars. Or choose HotPicks: pick 1 to 5 numbers and win a fixed prize if they all come up in the EuroMillions main numbers.";
     clearResults(); render();
   }
 
   function render() {
-    const g = GAMES[game], ms = +$("mainPool").value, mp = topN(g.main.key, ms);
+    const g = G(), ms = +$("mainPool").value, mp = topN(g.main.key, ms);
     $("mainHint").innerHTML = "Picking from: " + list(mp) + (ms === g.main.pick ? ". With only " + ms + " to choose from, every line will have the same main numbers." : "");
     let html = `<p class="meta">${DATA[g.main.key].draws.toLocaleString()} ${g.main.unit}</p>` + section(g.main.key, g.main.title, mp, 8);
     if (g.extra) {
@@ -436,7 +469,7 @@
     renderCombos(); pickHints();
   }
   function pickHints() {
-    const g = GAMES[game], lines = +$("lines").value;
+    const g = G(), lines = +$("lines").value;
     let sp = "Each line uses different numbers where possible, so your lines don't double up";
     if (g.extra) {
       const xs = +$("extraPool").value, many = g.extra.pick > 1;
@@ -450,7 +483,8 @@
       : lines === 1 ? "Only matters when you pick 2 or more lines: then each line uses different numbers where possible" + (g.extra ? ` and gets ${g.extra.pick > 1 ? "different " + g.extra.name : "its own " + g.extra.name}.` : ".")
       : sp;
     const sh = shape(), rng = a => { const lo = Math.min(...a), hi = Math.max(...a); return lo === hi ? "" + lo : lo + "–" + hi; };
-    $("balancedHint").textContent = $("balanced").checked
+    $("balancedHint").textContent = hp() ? "Doesn't apply to HotPicks: it's based on the shape of a full 5-number line."
+      : $("balanced").checked
       ? `Only keeps lines shaped like most past ${g.name} draws: ${rng(sh.odd)} odd numbers, ${rng(sh.low)} low numbers (1–${sh.half}), and a total of ${sh.lo}–${sh.hi}. This doesn't change your odds.`
       : "Any mix of numbers is allowed.";
   }
@@ -464,7 +498,9 @@
   function renderCombos() {
     const g = GAMES[game], n = SETS[game].length, unit = game === "lotto" ? "sets of numbers" : "draws";
     const k = +$("comboMode").value;
-    $("comboHint").innerHTML = k ? `Each line starts with one of the top ${COMBO_TOP} ${k === 2 ? "pairs" : "triples"} below, then the rest come from your most-drawn numbers.` : "";
+    const P = G().main.pick, kind = k === 2 ? "pairs" : "triples";
+    $("comboHint").innerHTML = !k ? "" : k === P ? `Each line is one of the top ${COMBO_TOP} ${kind} below.`
+      : `Each line starts with one of the top ${COMBO_TOP} ${kind} below, then the rest come from your most-drawn numbers.`;
     const p = combos(2), t = combos(3), ps = p.slice(0, COMBO_TOP), ts = t.slice(0, COMBO_TOP);
     // full-line repeats
     const full = new Map(), fullX = new Map();
@@ -543,6 +579,8 @@
   });
   $("mainPool").onchange = render; $("extraPool").onchange = render; $("comboMode").onchange = renderCombos;
   $("go").onclick = generate;
+  try { const v = localStorage.getItem("picker-hp"); if (v !== null && $("hpMode").querySelector(`option[value="${v}"]`)) $("hpMode").value = v; } catch (e) {}
+  $("hpMode").onchange = () => { try { localStorage.setItem("picker-hp", $("hpMode").value); } catch (e) {} applyHp(); };
   ["spread", "balanced"].forEach(id => {
     try { const v = localStorage.getItem("picker-" + id); if (v !== null) $(id).checked = v === "1"; } catch (e) {}
     $(id).onchange = () => { try { localStorage.setItem("picker-" + id, $(id).checked ? "1" : "0"); } catch (e) {} pickHints(); };
@@ -560,7 +598,7 @@
   };
   $("copy").onclick = async () => {
     const g = GAMES[game];
-    const text = g.name + "\n" + lastLines.map((l, i) => `Line ${i + 1}: ${l.main.join(", ")}` + (l.combo ? ` (includes ${l.combo.nums.join(" + ")})` : "") + (l.extra.length ? `  ${g.extra.name}: ${l.extra.join(", ")}` : "")).join("\n");
+    const text = G().name + "\n" + lastLines.map((l, i) => `Line ${i + 1}: ${l.main.join(", ")}` + (l.combo ? ` (includes ${l.combo.nums.join(" + ")})` : "") + (l.extra.length ? `  ${g.extra.name}: ${l.extra.join(", ")}` : "")).join("\n");
     try { await navigator.clipboard.writeText(text); $("copied").textContent = "Copied!"; }
     catch (e) { $("copied").textContent = "Couldn't copy here. Select the numbers above instead."; }
   };
