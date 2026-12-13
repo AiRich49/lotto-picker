@@ -129,7 +129,7 @@
       <div id="hpBlock" hidden>
         <label class="inline">Play
           <select id="hpMode">
-            <option value="0">EuroMillions</option>
+            <option value="0" id="hpBase">EuroMillions</option>
             <option value="1">HotPicks Pick 1</option><option value="2">HotPicks Pick 2</option>
             <option value="3">HotPicks Pick 3</option><option value="4">HotPicks Pick 4</option>
             <option value="5">HotPicks Pick 5</option>
@@ -212,7 +212,7 @@
     <p><span class="badge18">18+</span> <strong>For adults only.</strong> You must be 18 or over to play the National Lottery.</p>
     <p><strong>A fair warning:</strong> every ball has the same chance in every draw, so sticking to the most-drawn numbers or combinations doesn't improve your odds. The differences in the counts are ordinary random variation. It's a fun way to choose, not a system. Only spend what you can afford.</p>
     <p><strong>Need to talk?</strong> If gambling stops being fun, the free, confidential National Gambling Helpline is open 24 hours a day on <a href="tel:08088020133">0808 8020 133</a>, or chat online at <a href="https://www.gamcare.org.uk" target="_blank" rel="noopener">gamcare.org.uk</a>. More advice at <a href="https://www.begambleaware.org" target="_blank" rel="noopener">begambleaware.org</a>.</p>
-    <p class="small"><strong>Independent app.</strong> Lucky Ball Picker is not affiliated with, endorsed by or connected to the National Lottery, Allwyn or any lottery operator. Lotto, Thunderball, EuroMillions, EuroMillions HotPicks, Set For Life and Powerball are trademarks of their owners and are named only to describe the games. Results are collected from public sources and may occasionally be wrong or late; always check your ticket against the official results.</p>
+    <p class="small"><strong>Independent app.</strong> Lucky Ball Picker is not affiliated with, endorsed by or connected to the National Lottery, Allwyn or any lottery operator. Lotto, Thunderball, EuroMillions, EuroMillions HotPicks, Lotto HotPicks, Set For Life and Powerball are trademarks of their owners and are named only to describe the games. Results are collected from public sources and may occasionally be wrong or late; always check your ticket against the official results.</p>
   </section>
   <p class="note" id="sourceNote"></p>
 </main>
@@ -260,13 +260,21 @@
   try { const g = localStorage.getItem("picker-game"); if (GAMES[g]) game = g; } catch (e) {}
   const $ = id => document.getElementById(id);
 
-  // EuroMillions HotPicks uses the EuroMillions main numbers only: pick 1 to 5 of them, no Lucky Stars.
-  const HOTPICKS = { 1: ["£10", "1 in 10"], 2: ["£100", "1 in 123"], 3: ["£1,500", "1 in 1,960"], 4: ["£30,000", "1 in 46,060"], 5: ["£1 million", "1 in 2,118,760"] };
-  const hp = () => game === "euromillions" ? +$("hpMode").value : 0;
+  // HotPicks: pick 1 to 5 of the game's main numbers and match them all to win a fixed prize.
+  // EuroMillions HotPicks ignores the Lucky Stars. Lotto HotPicks plays in both Lotto rounds (match all in one round).
+  const HOTPICKS = {
+    euromillions: { name: "EuroMillions", price: "£1.50", range: "1–50",
+      base: "5 main numbers + 2 Lucky Stars.",
+      prizes: { 1: ["£10", "1 in 10"], 2: ["£100", "1 in 123"], 3: ["£1,500", "1 in 1,960"], 4: ["£30,000", "1 in 46,060"], 5: ["£1 million", "1 in 2,118,760"] } },
+    lotto: { name: "Lotto", price: "£1", range: "1–59",
+      base: "6 numbers, played in both rounds.",
+      prizes: { 1: ["£3", "1 in 5.2"], 2: ["£30", "1 in 57.3"], 3: ["£400", "1 in 813"], 4: ["£6,500", "1 in 15,172"], 5: ["£175,000", "1 in 417,200"] } }
+  };
+  const hp = () => HOTPICKS[game] ? +$("hpMode").value : 0;
   function G() {
     const g = GAMES[game], n = hp();
     if (!n) return g;
-    return Object.assign({}, g, { name: "EuroMillions HotPicks Pick " + n, main: Object.assign({}, g.main, { pick: n }), extra: null });
+    return Object.assign({}, g, { name: HOTPICKS[game].name + " HotPicks Pick " + n, main: Object.assign({}, g.main, { pick: n }), extra: null });
   }
   function rows(key) {
     const d = DATA[key];
@@ -441,7 +449,14 @@
     $("mainLabel").textContent = g.main.label; fillSelect($("mainPool"), g.main.options, g.main.def);
     $("comboMode").value = "0";
     if (g.extra) { $("extraLabel").textContent = g.extra.label; fillSelect($("extraPool"), g.extra.options, g.extra.def); }
-    $("hpBlock").hidden = game !== "euromillions";
+    const H = HOTPICKS[game];
+    $("hpBlock").hidden = !H;
+    if (H) {
+      $("hpBase").textContent = H.name;
+      let v = "0";
+      try { v = localStorage.getItem("picker-hp-" + game) || (game === "euromillions" && localStorage.getItem("picker-hp")) || "0"; } catch (e) {}
+      $("hpMode").value = $("hpMode").querySelector(`option[value="${v}"]`) ? v : "0";
+    }
     applyHp();
   }
   function applyHp() {
@@ -450,9 +465,15 @@
     // A pair or triple only fits if the line has room for it.
     [...$("comboMode").options].forEach(o => { o.disabled = +o.value > P; });
     if (+$("comboMode").value > P) $("comboMode").value = "0";
-    $("hpHint").textContent = n
-      ? `Pick ${n}: choose ${n} number${n > 1 ? "s" : ""} from 1–50 and match ${n === 1 ? "it" : n === 2 ? "both" : "all " + n} in the EuroMillions main numbers to win ${HOTPICKS[n][0]} (odds ${HOTPICKS[n][1]}). £1.50 a line. Lucky Stars aren't used. Prizes are fixed but can be reduced if there are unusually many winners.`
-      : "5 main numbers + 2 Lucky Stars. Or choose HotPicks: pick 1 to 5 numbers and win a fixed prize if they all come up in the EuroMillions main numbers.";
+    const H = HOTPICKS[game];
+    if (H) {
+      const pr = n && H.prizes[n], them = n === 1 ? "it" : n === 2 ? "both" : "all " + n, nums = `${n} number${n > 1 ? "s" : ""} from ${H.range}`;
+      $("hpHint").textContent = !n
+        ? `${H.base} Or choose HotPicks: pick 1 to 5 numbers and win a fixed prize if they all come up in the ${game === "lotto" ? "same Lotto round" : H.name + " main numbers"}.`
+        : game === "lotto"
+        ? `Pick ${n}: choose ${nums}. ${n === 1 ? `It plays in both Lotto rounds: win ${pr[0]} each time it comes up, or double that if it comes up in both rounds (odds ${pr[1]} over both rounds).` : `They play in both Lotto rounds: match ${them} in the same round to win ${pr[0]}, and you can win in each round (odds ${pr[1]} over both rounds).`} ${H.price} a line.`
+        : `Pick ${n}: choose ${nums} and match ${them} in the ${H.name} main numbers to win ${pr[0]} (odds ${pr[1]}). ${H.price} a line. Lucky Stars aren't used. Prizes are fixed but can be reduced if there are unusually many winners.`;
+    }
     clearResults(); render();
   }
 
@@ -483,7 +504,7 @@
       : lines === 1 ? "Only matters when you pick 2 or more lines: then each line uses different numbers where possible" + (g.extra ? ` and gets ${g.extra.pick > 1 ? "different " + g.extra.name : "its own " + g.extra.name}.` : ".")
       : sp;
     const sh = shape(), rng = a => { const lo = Math.min(...a), hi = Math.max(...a); return lo === hi ? "" + lo : lo + "–" + hi; };
-    $("balancedHint").textContent = hp() ? "Doesn't apply to HotPicks: it's based on the shape of a full 5-number line."
+    $("balancedHint").textContent = hp() ? `Doesn't apply to HotPicks: it's based on the shape of a full ${GAMES[game].main.pick}-number line.`
       : $("balanced").checked
       ? `Only keeps lines shaped like most past ${g.name} draws: ${rng(sh.odd)} odd numbers, ${rng(sh.low)} low numbers (1–${sh.half}), and a total of ${sh.lo}–${sh.hi}. This doesn't change your odds.`
       : "Any mix of numbers is allowed.";
@@ -579,8 +600,7 @@
   });
   $("mainPool").onchange = render; $("extraPool").onchange = render; $("comboMode").onchange = renderCombos;
   $("go").onclick = generate;
-  try { const v = localStorage.getItem("picker-hp"); if (v !== null && $("hpMode").querySelector(`option[value="${v}"]`)) $("hpMode").value = v; } catch (e) {}
-  $("hpMode").onchange = () => { try { localStorage.setItem("picker-hp", $("hpMode").value); } catch (e) {} applyHp(); };
+  $("hpMode").onchange = () => { try { localStorage.setItem("picker-hp-" + game, $("hpMode").value); } catch (e) {} applyHp(); };
   ["spread", "balanced"].forEach(id => {
     try { const v = localStorage.getItem("picker-" + id); if (v !== null) $(id).checked = v === "1"; } catch (e) {}
     $(id).onchange = () => { try { localStorage.setItem("picker-" + id, $(id).checked ? "1" : "0"); } catch (e) {} pickHints(); };
