@@ -36,7 +36,7 @@
   .top-row { display: flex; align-items: flex-end; gap: 14px; }
   .top-row .inline { flex-direction: column; align-items: flex-start; gap: 6px; flex-wrap: nowrap; white-space: nowrap; }
   .top-row #playLabel { flex: 1 1 auto; min-width: 0; max-width: 220px; }
-  .top-row #hpMode { width: 100%; min-width: 0; }
+  .top-row #hpMode { width: 100%; min-width: 0; padding-left: 10px; padding-right: 30px; background-position: right 10px center; }
   .inline[hidden], .hint[hidden] { display: none; }
   .inline { display: flex; align-items: center; gap: 10px; font-weight: 500; flex-wrap: wrap; }
   select {
@@ -148,6 +148,7 @@
             <option value="5">HotPicks Pick 5</option>
             <option value="m">HotPicks mix</option>
             <option value="b" id="hpBoth">EuroMillions + HotPicks</option>
+            <option value="bm" id="hpBothMix">EuroMillions + HotPicks mix</option>
           </select>
         </label>
         <label class="inline">Lines to pick
@@ -157,7 +158,7 @@
         <p class="hint" id="hpHint"></p>
         <div id="hpLines" class="hp-lines" hidden></div>
         <div id="bothBlock" class="both-block" hidden>
-          <label class="inline">HotPicks
+          <label class="inline" id="bothPickLabel">HotPicks
             <select id="bothPick"><option value="1">Pick 1</option><option value="2">Pick 2</option><option value="3" selected>Pick 3</option><option value="4">Pick 4</option><option value="5">Pick 5</option></select>
           </label>
           <label class="inline">Numbers
@@ -296,9 +297,12 @@
       prizes: { 1: ["£3", "1 in 5.2"], 2: ["£30", "1 in 57.3"], 3: ["£400", "1 in 813"], 4: ["£6,500", "1 in 15,172"], 5: ["£175,000", "1 in 417,200"] } }
   };
   // hp(): 0 = the normal game, 1–5 = HotPicks Pick n on every line, "m" = HotPicks with a Pick chosen per line.
-  const hp = () => { if (!HOTPICKS[game]) return 0; const v = $("hpMode").value; return v === "m" ? "m" : v === "b" ? 0 : +v; };
+  const hp = () => { if (!HOTPICKS[game]) return 0; const v = $("hpMode").value; return v === "m" ? "m" : v === "b" || v === "bm" ? 0 : +v; };
   // "b": the normal game's lines, each with a HotPicks line to go with it (same numbers or different ones).
-  const both = () => !!HOTPICKS[game] && $("hpMode").value === "b";
+  // "bm": the same, with a different Pick chosen for each line's HotPicks.
+  const both = () => !!HOTPICKS[game] && ($("hpMode").value === "b" || $("hpMode").value === "bm");
+  const bothMix = () => !!HOTPICKS[game] && $("hpMode").value === "bm";
+  const mixRowsShown = () => hp() === "m" || bothMix();
   let MIX = [];
   function loadMix() { try { MIX = JSON.parse(localStorage.getItem("picker-hpmix-" + game) || "[]"); } catch (e) { MIX = []; } }
   function saveMix() { try { localStorage.setItem("picker-hpmix-" + game, JSON.stringify(MIX)); } catch (e) {} }
@@ -317,10 +321,10 @@
   }
   function buildMixRows() {
     const box = $("hpLines"), lines = +$("lines").value;
-    box.hidden = hp() !== "m"; box.innerHTML = "";
+    box.hidden = !mixRowsShown(); box.innerHTML = "";
     if (box.hidden) return;
     for (let i = 0; i < lines; i++) {
-      const lab = document.createElement("label"); lab.textContent = `Line ${i + 1}`;
+      const lab = document.createElement("label"); lab.textContent = bothMix() ? `Line ${i + 1} HotPicks` : `Line ${i + 1}`;
       const sel = document.createElement("select");
       for (let p = 1; p <= 5; p++) { const o = document.createElement("option"); o.value = p; o.textContent = "Pick " + p; sel.appendChild(o); }
       sel.value = mixPick(i);
@@ -448,8 +452,9 @@
       return { main: best.main, combo: best.combo, extra, pick: hp() === "m" ? P : 0 };
     });
     if (both()) {
-      const P = +$("bothPick").value, same = $("bothSame").value === "same", cnt = DATA[g.main.key].counts, usedHp = {};
-      lastLines.forEach(line => {
+      const same = $("bothSame").value === "same", cnt = DATA[g.main.key].counts, usedHp = {};
+      lastLines.forEach((line, li) => {
+        const P = bothMix() ? mixPick(li) : +$("bothPick").value;
         if (same) {
           // The most-drawn numbers in this line, keeping its common pair or triple if it has one.
           const order = line.main.slice().sort((a, b) => (line.combo && line.combo.nums.includes(b)) - (line.combo && line.combo.nums.includes(a)) || cnt[b] - cnt[a]);
@@ -529,7 +534,7 @@
     const H = HOTPICKS[game];
     $("playLabel").hidden = !H; $("hpHint").hidden = !H;
     if (H) {
-      $("hpBase").textContent = H.name; $("hpBoth").textContent = H.name + " + HotPicks"; loadMix();
+      $("hpBase").textContent = H.name; $("hpBoth").textContent = "+ HotPicks"; $("hpBothMix").textContent = "+ HotPicks mix"; loadMix();
       try { const bp = localStorage.getItem("picker-bothpick-" + game), bs = localStorage.getItem("picker-bothsame-" + game);
         if (bp) $("bothPick").value = bp; if (bs) $("bothSame").value = bs; } catch (e) {}
       let v = "0";
@@ -540,7 +545,7 @@
   }
   function applyHp() {
     buildMixRows();
-    $("bothBlock").hidden = !both();
+    $("bothBlock").hidden = !both(); $("bothPickLabel").hidden = bothMix();
     const n = hp(), P = G().main.pick;
     $("extraBlock").hidden = !G().extra;
     // A pair or triple only fits if the line has room for it.
@@ -551,7 +556,9 @@
       const pr = n && H.prizes[n], them = n === 1 ? "it" : n === 2 ? "both" : "all " + n, nums = `${n} number${n > 1 ? "s" : ""} from ${H.range}`;
       const list = Object.entries(H.prizes).map(([k, v]) => `Pick ${k} ${v[0]}`).join(" · ");
       const bp = +$("bothPick").value, bpr = H.prizes[bp];
-      $("hpHint").textContent = both()
+      $("hpHint").textContent = bothMix()
+        ? `Picks your ${H.name} lines, plus a HotPicks line to go with each one. Choose the Pick for each line's HotPicks below, and whether its numbers come from the same line or are different. Prizes: ${list}. HotPicks is a separate ticket at ${H.price} a line.`
+        : both()
         ? `Picks your ${H.name} lines, plus a HotPicks Pick ${bp} line to go with each one (win ${bpr[0]} if ${bp > 1 ? "all " + bp + " numbers come up" + (game === "lotto" ? " in the same round" : "") : "it comes up"}). Choose whether the HotPicks numbers come from the same line or are different. HotPicks is a separate ticket at ${H.price} a line.`
         : n === "m"
         ? `Choose a Pick for each line below. ${game === "lotto" ? "Each line plays in both Lotto rounds; match all its numbers in the same round to win." : "Match all of a line's numbers in the EuroMillions main numbers to win; Lucky Stars aren't used."} Prizes: ${list}. ${H.price} a line.`
@@ -693,7 +700,7 @@
     try { const v = localStorage.getItem("picker-" + id); if (v !== null) $(id).checked = v === "1"; } catch (e) {}
     $(id).onchange = () => { try { localStorage.setItem("picker-" + id, $(id).checked ? "1" : "0"); } catch (e) {} pickHints(); };
   });
-  $("lines").onchange = () => { if (hp() === "m") applyHp(); else pickHints(); };
+  $("lines").onchange = () => { if (mixRowsShown()) applyHp(); else pickHints(); };
   const SHARE_URL = "https://bit.ly/LuckyBallPicker";
   $("share").onclick = async () => {
     const data = { title: "Lucky Ball Picker", text: "Pick your numbers from the most-drawn balls in Lotto, Thunderball, EuroMillions, Set For Life and Powerball (18+).", url: SHARE_URL };
