@@ -33,10 +33,8 @@
   h3 { font-size: 15px; margin: 22px 0 6px; }
   h3:first-of-type { margin-top: 0; }
   .controls { display: grid; gap: 16px; }
-  .top-row { display: flex; align-items: flex-end; gap: 14px; }
-  .top-row .inline { flex-direction: column; align-items: flex-start; gap: 6px; flex-wrap: nowrap; white-space: nowrap; }
-  .top-row #playLabel { flex: 1 1 auto; min-width: 0; max-width: 220px; }
-  .top-row #hpMode { width: 100%; min-width: 0; padding-left: 10px; padding-right: 30px; background-position: right 10px center; }
+  .top-row { display: grid; gap: 12px; }
+  .top-row #hpMode { min-width: 0; }
   .inline[hidden], .hint[hidden] { display: none; }
   .inline { display: flex; align-items: center; gap: 10px; font-weight: 500; flex-wrap: wrap; }
   select {
@@ -534,7 +532,7 @@
     const H = HOTPICKS[game];
     $("playLabel").hidden = !H; $("hpHint").hidden = !H;
     if (H) {
-      $("hpBase").textContent = H.name; $("hpBoth").textContent = "+ HotPicks"; $("hpBothMix").textContent = "+ HotPicks mix"; loadMix();
+      $("hpBase").textContent = H.name; $("hpBoth").textContent = H.name + " + HotPicks"; $("hpBothMix").textContent = H.name + " + HotPicks mix"; loadMix();
       try { const bp = localStorage.getItem("picker-bothpick-" + game), bs = localStorage.getItem("picker-bothsame-" + game);
         if (bp) $("bothPick").value = bp; if (bs) $("bothSame").value = bs; } catch (e) {}
       let v = "0";
