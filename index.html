@@ -33,6 +33,11 @@
   h3 { font-size: 15px; margin: 22px 0 6px; }
   h3:first-of-type { margin-top: 0; }
   .controls { display: grid; gap: 16px; }
+  .top-row { display: flex; align-items: flex-end; gap: 14px; }
+  .top-row .inline { flex-direction: column; align-items: flex-start; gap: 6px; flex-wrap: nowrap; white-space: nowrap; }
+  .top-row #playLabel { flex: 1 1 auto; min-width: 0; max-width: 220px; }
+  .top-row #hpMode { width: 100%; min-width: 0; }
+  .inline[hidden], .hint[hidden] { display: none; }
   .inline { display: flex; align-items: center; gap: 10px; font-weight: 500; flex-wrap: wrap; }
   select {
     font-family: inherit; font-size: 16px; font-weight: 700;
@@ -128,8 +133,9 @@
   <section class="card">
     <h2>Settings</h2>
     <div class="controls">
-      <div id="hpBlock" hidden>
-        <label class="inline">Play
+      <div id="hpBlock">
+        <div class="top-row">
+        <label class="inline" id="playLabel">Play
           <select id="hpMode">
             <option value="0" id="hpBase">EuroMillions</option>
             <option value="1">HotPicks Pick 1</option><option value="2">HotPicks Pick 2</option>
@@ -138,6 +144,10 @@
             <option value="m">HotPicks mix</option>
           </select>
         </label>
+        <label class="inline">Lines to pick
+          <select id="lines"><option>1</option><option>2</option><option selected>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option><option>9</option><option>10</option></select>
+        </label>
+        </div>
         <p class="hint" id="hpHint"></p>
         <div id="hpLines" class="hp-lines" hidden></div>
       </div>
@@ -161,9 +171,6 @@
         </label>
         <p class="hint" id="comboHint"></p>
       </div>
-      <label class="inline">Lines to pick
-        <select id="lines"><option>1</option><option>2</option><option selected>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option><option>9</option><option>10</option></select>
-      </label>
       <div>
         <label class="check"><input type="checkbox" id="spread" checked> Spread my lines</label>
         <p class="hint" id="spreadHint"></p>
@@ -481,7 +488,7 @@
     $("comboMode").value = "0";
     if (g.extra) { $("extraLabel").textContent = g.extra.label; fillSelect($("extraPool"), g.extra.options, g.extra.def); }
     const H = HOTPICKS[game];
-    $("hpBlock").hidden = !H;
+    $("playLabel").hidden = !H; $("hpHint").hidden = !H;
     if (H) {
       $("hpBase").textContent = H.name; loadMix();
       let v = "0";
