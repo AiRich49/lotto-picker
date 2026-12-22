@@ -159,6 +159,9 @@
           <label class="inline" id="bothPickLabel">HotPicks
             <select id="bothPick"><option value="1">Pick 1</option><option value="2">Pick 2</option><option value="3" selected>Pick 3</option><option value="4">Pick 4</option><option value="5">Pick 5</option></select>
           </label>
+          <label class="inline">HotPicks lines for each main line
+            <select id="bothPer"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option><option>9</option><option>10</option></select>
+          </label>
           <label class="inline">Numbers
             <select id="bothSame"><option value="same">Same as my main lines</option><option value="diff">Different numbers</option></select>
           </label>
@@ -318,11 +321,11 @@
     return Object.assign({}, g, { name: HOTPICKS[game].name + " HotPicks" + (n === "m" ? "" : " Pick " + n), main: Object.assign({}, g.main, { pick }), extra: null });
   }
   function buildMixRows() {
-    const box = $("hpLines"), lines = +$("lines").value;
+    const box = $("hpLines"), lines = bothMix() ? +$("bothPer").value : +$("lines").value;
     box.hidden = !mixRowsShown(); box.innerHTML = "";
     if (box.hidden) return;
     for (let i = 0; i < lines; i++) {
-      const lab = document.createElement("label"); lab.textContent = bothMix() ? `Line ${i + 1} HotPicks` : `Line ${i + 1}`;
+      const lab = document.createElement("label"); lab.textContent = bothMix() ? `HotPicks line ${i + 1}` : `Line ${i + 1}`;
       const sel = document.createElement("select");
       for (let p = 1; p <= 5; p++) { const o = document.createElement("option"); o.value = p; o.textContent = "Pick " + p; sel.appendChild(o); }
       sel.value = mixPick(i);
@@ -449,22 +452,40 @@
         } else extra = pickFrom(xp, g.extra.pick); extra.forEach(n => usedExtra[n] = (usedExtra[n] || 0) + 1); }
       return { main: best.main, combo: best.combo, extra, pick: hp() === "m" ? P : 0 };
     });
+    let hotRepeats = 0;
     if (both()) {
-      const same = $("bothSame").value === "same", cnt = DATA[g.main.key].counts, usedHp = {};
-      lastLines.forEach((line, li) => {
-        const P = bothMix() ? mixPick(li) : +$("bothPick").value;
-        if (same) {
-          // The most-drawn numbers in this line, keeping its common pair or triple if it has one.
-          const order = line.main.slice().sort((a, b) => (line.combo && line.combo.nums.includes(b)) - (line.combo && line.combo.nums.includes(a)) || cnt[b] - cnt[a]);
-          line.hot = order.slice(0, P).sort((a, b) => a - b);
-        } else {
-          // Different numbers: from your most-drawn numbers, none of them in this line.
-          let extraN = mp.length, pool = mp.filter(r => !line.main.includes(r.n));
-          while (pool.length < P) { extraN++; pool = topN(g.main.key, extraN).filter(r => !line.main.includes(r.n)); }
-          line.hot = spread ? pickSpread(pool, P, usedHp) : pickFrom(pool, P);
-          line.hot.forEach(n => usedHp[n] = (usedHp[n] || 0) + 1);
+      const same = $("bothSame").value === "same", cnt = DATA[g.main.key].counts, usedHp = {}, per = +$("bothPer").value;
+      const subsets = (arr, k) => k === 0 ? [[]] : arr.flatMap((x, i) => subsets(arr.slice(i + 1), k - 1).map(r => [x].concat(r)));
+      lastLines.forEach(line => {
+        line.hots = [];
+        const seen = new Set();
+        for (let j = 0; j < per; j++) {
+          const P = bothMix() ? mixPick(j) : +$("bothPick").value;
+          const overlap = nums => nums.reduce((a, n) => a + line.hots.filter(h => h.nums.includes(n)).length, 0);
+          let nums;
+          if (same) {
+            // Every way to take P numbers from this line, best first: its common pair or triple, then the most-drawn numbers.
+            const score = nums => nums.reduce((a, n) => a + cnt[n] + (line.combo && line.combo.nums.includes(n) ? 1e6 : 0), 0);
+            const opts = subsets(line.main, P).filter(o => !seen.has(o.join("-")));
+            if (opts.length) {
+              opts.sort((a, b) => (spread ? overlap(a) - overlap(b) : 0) || score(b) - score(a));
+              nums = opts[0];
+            } else { nums = subsets(line.main, P).sort((a, b) => score(b) - score(a))[0]; hotRepeats++; }
+          } else {
+            // Different numbers: from your most-drawn numbers, none of them in this main line, no repeated HotPicks line.
+            let extraN = mp.length, pool = mp.filter(r => !line.main.includes(r.n));
+            while (pool.length < P) { extraN++; pool = topN(g.main.key, extraN).filter(r => !line.main.includes(r.n)); }
+            for (let t = 0; t < 80; t++) {
+              nums = spread ? (t < 40 ? pickSpread(pool, P, usedHp) : pickFrom(pool, P)) : pickFrom(pool, P);
+              if (!seen.has(nums.join("-"))) break;
+              if (t % 10 === 9) { extraN = Math.min(extraN + 5, DATA[g.main.key].max); pool = topN(g.main.key, extraN).filter(r => !line.main.includes(r.n)); }
+            }
+            if (seen.has(nums.join("-"))) hotRepeats++;
+            nums.forEach(n => usedHp[n] = (usedHp[n] || 0) + 1);
+          }
+          seen.add(nums.join("-"));
+          line.hots.push({ pick: P, nums: nums.slice().sort((a, b) => a - b) });
         }
-        line.hotPick = P;
       });
     }
     const box = $("results"); box.innerHTML = "";
@@ -479,12 +500,12 @@
         const b = document.createElement("span"); b.className = "ball x" + (xi === 0 ? " first" : ""); b.title = g.extra.name;
         b.style.animationDelay = (li * 0.08 + 0.3 + xi * 0.05) + "s"; b.textContent = n; row.appendChild(b);
       });
-      if (line.hot) {
+      (line.hots || []).forEach((h, hi) => {
         const hr = document.createElement("div"); hr.className = "line hp-row";
-        hr.innerHTML = `<span class="line-label">HotPicks Pick ${line.hotPick}</span>`;
-        line.hot.forEach((n, bi) => { const b = document.createElement("span"); b.className = "ball hp"; b.style.animationDelay = (li * 0.08 + 0.4 + bi * 0.05) + "s"; b.textContent = n; hr.appendChild(b); });
+        hr.innerHTML = `<span class="line-label">HotPicks Pick ${h.pick}</span>`;
+        h.nums.forEach((n, bi) => { const b = document.createElement("span"); b.className = "ball hp"; b.style.animationDelay = (li * 0.08 + 0.4 + hi * 0.06 + bi * 0.04) + "s"; b.textContent = n; hr.appendChild(b); });
         row.appendChild(hr);
-      }
+      });
       if (line.combo) {
         const note = document.createElement("p"); note.className = "combo-note";
         note.textContent = `Includes ${line.combo.nums.join(" + ")}, drawn together ${line.combo.c} times`;
@@ -492,6 +513,11 @@
       }
       box.appendChild(row);
     });
+    if (hotRepeats) {
+      const note = document.createElement("p"); note.className = "pick-note";
+      note.textContent = `Some HotPicks lines repeat, because there aren't enough different ways to make them from ${$("bothSame").value === "same" ? "each main line's numbers" : "your numbers"}. Choose fewer HotPicks lines${$("bothSame").value === "same" ? " or a different Pick" : ""} to avoid this.`;
+      box.appendChild(note);
+    }
     if (widened) {
       const note = document.createElement("p"); note.className = "pick-note";
       note.textContent = `To give each of your ${nLines} lines its own ${g.extra.name}, some come from the top ${widened} most drawn instead of the top ${xp.length}.`;
@@ -534,7 +560,8 @@
     if (H) {
       $("hpBase").textContent = H.name; $("hpBoth").textContent = H.name + " + HotPicks"; $("hpBothMix").textContent = H.name + " + HotPicks mix"; loadMix();
       try { const bp = localStorage.getItem("picker-bothpick-" + game), bs = localStorage.getItem("picker-bothsame-" + game);
-        if (bp) $("bothPick").value = bp; if (bs) $("bothSame").value = bs; } catch (e) {}
+        const bq = localStorage.getItem("picker-bothper-" + game);
+        if (bp) $("bothPick").value = bp; if (bs) $("bothSame").value = bs; $("bothPer").value = bq || "1"; } catch (e) {}
       let v = "0";
       try { v = localStorage.getItem("picker-hp-" + game) || (game === "euromillions" && localStorage.getItem("picker-hp")) || "0"; } catch (e) {}
       $("hpMode").value = $("hpMode").querySelector(`option[value="${v}"]`) ? v : "0";
@@ -555,9 +582,9 @@
       const list = Object.entries(H.prizes).map(([k, v]) => `Pick ${k} ${v[0]}`).join(" · ");
       const bp = +$("bothPick").value, bpr = H.prizes[bp];
       $("hpHint").textContent = bothMix()
-        ? `Picks your ${H.name} lines, plus a HotPicks line to go with each one. Choose the Pick for each line's HotPicks below, and whether its numbers come from the same line or are different. Prizes: ${list}. HotPicks is a separate ticket at ${H.price} a line.`
+        ? `Picks your ${H.name} lines, plus HotPicks lines to go with each one. Choose how many HotPicks lines each main line gets and the Pick for each one below, and whether its numbers come from the same line or are different. Prizes: ${list}. HotPicks is a separate ticket at ${H.price} a line.`
         : both()
-        ? `Picks your ${H.name} lines, plus a HotPicks Pick ${bp} line to go with each one (win ${bpr[0]} if ${bp > 1 ? "all " + bp + " numbers come up" + (game === "lotto" ? " in the same round" : "") : "it comes up"}). Choose whether the HotPicks numbers come from the same line or are different. HotPicks is a separate ticket at ${H.price} a line.`
+        ? `Picks your ${H.name} lines, plus HotPicks Pick ${bp} lines to go with each one (win ${bpr[0]} if ${bp > 1 ? "all " + bp + " numbers come up" + (game === "lotto" ? " in the same round" : "") : "it comes up"}). Choose whether the HotPicks numbers come from the same line or are different. HotPicks is a separate ticket at ${H.price} a line.`
         : n === "m"
         ? `Choose a Pick for each line below. ${game === "lotto" ? "Each line plays in both Lotto rounds; match all its numbers in the same round to win." : "Match all of a line's numbers in the EuroMillions main numbers to win; Lucky Stars aren't used."} Prizes: ${list}. ${H.price} a line.`
         : !n
@@ -692,7 +719,7 @@
   });
   $("mainPool").onchange = render; $("extraPool").onchange = render; $("comboMode").onchange = renderCombos;
   $("go").onclick = generate;
-  ["bothPick", "bothSame"].forEach(id => $(id).onchange = () => { try { localStorage.setItem("picker-" + id.toLowerCase() + "-" + game, $(id).value); } catch (e) {} applyHp(); });
+  ["bothPick", "bothSame", "bothPer"].forEach(id => $(id).onchange = () => { try { localStorage.setItem("picker-" + id.toLowerCase() + "-" + game, $(id).value); } catch (e) {} applyHp(); });
   $("hpMode").onchange = () => { try { localStorage.setItem("picker-hp-" + game, $("hpMode").value); } catch (e) {} applyHp(); };
   ["spread", "balanced"].forEach(id => {
     try { const v = localStorage.getItem("picker-" + id); if (v !== null) $(id).checked = v === "1"; } catch (e) {}
@@ -711,7 +738,7 @@
   };
   $("copy").onclick = async () => {
     const g = GAMES[game];
-    const text = G().name + (lastLines.some(l => l.hot) ? " + HotPicks" : "") + "\n" + lastLines.map((l, i) => `Line ${i + 1}${l.pick ? " (Pick " + l.pick + ")" : ""}: ${l.main.join(", ")}` + (l.combo ? ` (includes ${l.combo.nums.join(" + ")})` : "") + (l.extra.length ? `  ${g.extra.name}: ${l.extra.join(", ")}` : "") + (l.hot ? `\n   HotPicks Pick ${l.hotPick}: ${l.hot.join(", ")}` : "")).join("\n");
+    const text = G().name + (lastLines.some(l => l.hots) ? " + HotPicks" : "") + "\n" + lastLines.map((l, i) => `Line ${i + 1}${l.pick ? " (Pick " + l.pick + ")" : ""}: ${l.main.join(", ")}` + (l.combo ? ` (includes ${l.combo.nums.join(" + ")})` : "") + (l.extra.length ? `  ${g.extra.name}: ${l.extra.join(", ")}` : "") + (l.hots || []).map(h => `\n   HotPicks Pick ${h.pick}: ${h.nums.join(", ")}`).join("")).join("\n");
     try { await navigator.clipboard.writeText(text); $("copied").textContent = "Copied!"; }
     catch (e) { $("copied").textContent = "Couldn't copy here. Select the numbers above instead."; }
   };
